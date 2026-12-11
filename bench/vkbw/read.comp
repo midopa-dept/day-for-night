@@ -1,0 +1,28 @@
+#version 450
+// Read-bandwidth probe: each work group reads part of one chunk; chunk start
+// offsets (in uvec4 units) come from idx[]. Result is folded into a value that
+// is written only when it hits an unlikely constant, so the loads are kept.
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer Src { uvec4 src[]; };
+layout(std430, binding = 1) buffer Dst { uint dst[]; };
+layout(std430, binding = 2) readonly buffer Idx { uint idx[]; };
+layout(push_constant) uniform P {
+    uint chunk_len;    // uvec4 per chunk
+    uint wg_per_chunk; // work groups sharing one chunk
+    uint idx_off;      // first entry of idx[] used by this dispatch
+} p;
+
+void main() {
+    uint c = gl_WorkGroupID.x / p.wg_per_chunk;
+    uint w = gl_WorkGroupID.x % p.wg_per_chunk;
+    uint base = idx[p.idx_off + c];
+    uint step = p.wg_per_chunk * 256u;
+    uvec4 acc = uvec4(0u);
+    for (uint i = w * 256u + gl_LocalInvocationID.x; i < p.chunk_len; i += step) {
+        acc ^= src[base + i];
+    }
+    uint r = acc.x ^ acc.y ^ acc.z ^ acc.w;
+    if (r == 0x9e3779b9u) {
+        dst[0] = r;
+    }
+}

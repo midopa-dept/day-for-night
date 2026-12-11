@@ -1,0 +1,4 @@
+# K5: mmap vs --no-mmap prefill at 128/512/2048 tokens; the intercept of t(n) is the host->GPU copy of the CPU-side experts.
+kind bench
+memory_high 22.5G
+args -ngl 99 -ncmoe 28 -fa on -ub 2048 -b 2048 -t 4 -lm mmap,none -p 128,512,2048 -n 0 -r 3

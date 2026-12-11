@@ -1,0 +1,3 @@
+# K8: per-expert routing counts (.counts) from llama-imatrix; the same line is run on two disjoint text sets.
+kind imatrix
+args -ngl 99 -ncmoe 28 -fa on -t 4 -c 512 -b 512 -ub 512 --chunks 300 --output-format gguf

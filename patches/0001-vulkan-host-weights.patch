@@ -1,0 +1,119 @@
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -725,6 +725,8 @@
+     uint32_t subgroup_size_log2;
+     uint32_t shader_core_count;
+     bool uma;
++    // expert offload: shaders read tensors of the pinned host buffer type in place (discrete GPU, over PCIe)
++    bool host_weights;
+     bool rebar;
+     bool prefer_host_memory;
+     bool float_controls_rte_fp16;
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -268,7 +268,7 @@
+ 
+ size_t ggml_vk_tensor_buffer_offset(const ggml_backend_vk_context * ctx, const ggml_tensor * t) {
+     // vk_tensor_offset() is relative to vk_ptr_base, but mapped host tensors need an offset relative to their Vulkan buffer.
+-    if (ctx->device->uma) {
++    if (ctx->device->uma || ctx->device->host_weights) {
+         vk_buffer buf = nullptr;
+         size_t off = 0;
+         ggml_vk_host_get(ctx->device, t->data, buf, off);
+@@ -4712,6 +4712,7 @@
+         device->subgroup_size = subgroup_props.subgroupSize;
+         device->subgroup_size_log2 = uint32_t(log2f(float(device->subgroup_size)));
+         device->uma = device->properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu;
++        device->host_weights = !device->uma && getenv("GGML_VK_HOST_WEIGHTS") != nullptr;
+         device->rebar = ggml_vk_has_rebar(device->physical_device);
+         if (sm_builtins) {
+             device->shader_core_count = sm_props.shaderSMCount;
+@@ -6261,7 +6262,7 @@
+ 
+     vk_buffer buffer = nullptr;
+     size_t offset = 0;
+-    if (ctx->device->uma) {
++    if (ctx->device->uma || ctx->device->host_weights) {
+         ggml_vk_host_get(ctx->device, tensor->data, buffer, offset);
+     }
+     if (!buffer) {
+@@ -7043,7 +7044,7 @@
+     bool src0_uma = false;
+     bool src1_uma = false;
+ 
+-    if (ctx->device->uma) {
++    if (ctx->device->uma || ctx->device->host_weights) {
+         ggml_vk_host_get(ctx->device, src0->data, d_Qx, qx_buf_offset);
+         ggml_vk_host_get(ctx->device, src1->data, d_Qy, qy_buf_offset);
+         src0_uma = d_Qx != nullptr;
+@@ -8152,7 +8153,7 @@
+     bool src0_uma = false;
+     bool src1_uma = false;
+ 
+-    if (ctx->device->uma) {
++    if (ctx->device->uma || ctx->device->host_weights) {
+         ggml_vk_host_get(ctx->device, src0->data, d_Qx, qx_buf_offset);
+         ggml_vk_host_get(ctx->device, src1->data, d_Qy, qy_buf_offset);
+         src0_uma = d_Qx != nullptr;
+@@ -10819,7 +10820,7 @@
+         offset[i] = 0;
+         uma[i] = false;
+ 
+-        if (ctx->device->uma) {
++        if (ctx->device->uma || ctx->device->host_weights) {
+             ggml_vk_host_get(ctx->device, tensors[i]->data, buf[i], offset[i]);
+             uma[i] = buf[i] != nullptr;
+         }
+@@ -11866,7 +11867,7 @@
+             offset[i] = 0;
+             uma[i] = false;
+ 
+-            if (ctx->device->uma) {
++            if (ctx->device->uma || ctx->device->host_weights) {
+                 ggml_vk_host_get(ctx->device, tensors[i]->data, buf[i], offset[i]);
+                 uma[i] = buf[i] != nullptr;
+             }
+@@ -17078,11 +17079,15 @@
+ }
+ 
+ static bool ggml_backend_vk_device_supports_buft(ggml_backend_dev_t dev, ggml_backend_buffer_type_t buft) {
++    ggml_backend_vk_device_context * ctx = (ggml_backend_vk_device_context *)dev->context;
++
++    if (buft == ggml_backend_vk_host_buffer_type()) {
++        // expert offload: weights placed in pinned host memory are read in place by the shaders
++        return ggml_vk_get_device(ctx->device)->host_weights;
++    }
+     if (buft->iface.get_name != ggml_backend_vk_buffer_type_name) {
+         return false;
+     }
+-
+-    ggml_backend_vk_device_context * ctx = (ggml_backend_vk_device_context *)dev->context;
+     ggml_backend_vk_buffer_type_context * buft_ctx = (ggml_backend_vk_buffer_type_context *)buft->context;
+ 
+     return buft_ctx->device->idx == ctx->device;
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -235,6 +235,10 @@
+         auto * buft = ggml_backend_dev_buffer_type(dev);
+         if (buft) {
+             buft_list[ggml_backend_buft_name(buft)] = buft;
++        }
++        // expert offload: pinned host buffer types (e.g. Vulkan_Host) as -ot targets
++        if (auto * hbuft = ggml_backend_dev_host_buffer_type(dev)) {
++            buft_list[ggml_backend_buft_name(hbuft)] = hbuft;
+         }
+     }
+ 
+--- a/tools/llama-bench/llama-bench.cpp
++++ b/tools/llama-bench/llama-bench.cpp
+@@ -955,6 +955,10 @@
+                         auto * buft = ggml_backend_dev_buffer_type(dev);
+                         if (buft) {
+                             buft_list[ggml_backend_buft_name(buft)] = buft;
++                        }
++                        // expert offload: pinned host buffer types (e.g. Vulkan_Host) as -ot targets
++                        if (auto * hbuft = ggml_backend_dev_host_buffer_type(dev)) {
++                            buft_list[ggml_backend_buft_name(hbuft)] = hbuft;
+                         }
+                     }
+                 }

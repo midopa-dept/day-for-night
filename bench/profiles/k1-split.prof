@@ -1,0 +1,4 @@
+# K1b: add hand-offs that move ~0 bytes: put the 8 KB shared-expert gate of GPU layers 28-39 (or 34-39) on CPU. Three configurations separated by ',' (llama-bench: ',' separates configurations, ';' separates items inside one): baseline (token_embd on CPU, where it is anyway), +12 hand-offs, +6 hand-offs.
+kind bench
+args -ngl 99 -ncmoe 28 -fa on -ub 2048 -b 2048 -t 4 -p 0 -n 128 -r 5
+args -ot token_embd\.weight=CPU,token_embd\.weight=CPU;blk\.(2[89]|3[0-9])\.ffn_gate_inp_shexp\.weight=CPU,token_embd\.weight=CPU;blk\.3[4-9]\.ffn_gate_inp_shexp\.weight=CPU

@@ -1,0 +1,4 @@
+*.spv
+bench/vkbw/vkbw
+__pycache__/
+*.gguf
