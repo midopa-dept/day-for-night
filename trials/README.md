@@ -85,5 +85,5 @@ Pages for these follow the template; until they are written here, the numbers ar
 
 | trial | decision | short result |
 |---|---|---|
-| `20261121-mtp-draft` | adopted (pinned configuration 2, engine side) | the model's MTP head as draft (`--spec-type draft-mtp`, default draft length) at a 160K window: decode 1.59–1.75× in two alternating pairs; the 21-question quality cell (run at a 32K window) showed no loss it could detect (18 vs 17 for the baseline). |
+| `20261121-mtp-draft` | adopted (pinned configuration 2, engine side) | the model's MTP head as draft (`--spec-type draft-mtp`, default draft length) at a 160K window: decode 1.59–1.75× in two alternating pairs; the 21-question quality cell (run at a 32K window) showed no loss it could detect (18 vs 17 for the baseline); KL divergence 0.0061, inside its noise floor of 0.0061 ([results](../results/2026-12-11-kld.md)). |
 | `20261121-moe-cache-hybrid` | speed confirmed, quality pending (trial 1 above) | PR #30594 built for Vulkan without changes: 160K window, `--n-cpu-moe 40` + 5632 MiB adaptive cache → 1.51–1.71× over both the same build without cache and the pinned baseline. Greedy output changes from request to request (reproducible on a fresh server) — a defect candidate until the quality cell. |

@@ -11,8 +11,8 @@ wins on this machine, and give the numbers back to upstream llama.cpp.
 | configuration | edit | free | vs. pinned baseline | quality | status |
 |---|---|---|---|---|---|
 | llama.cpp b12556, `--n-cpu-moe 30` (pinned baseline) | 14.30–14.68 | 14.43–14.90 | 1.00× | — | baseline |
-| + the model's MTP head as draft (`--spec-type draft-mtp`), `--n-cpu-moe 36` | 24.94–24.97 | 23.74–23.86 | 1.59–1.75× | 18 vs 17 of 21 questions (can only see a loss of about 3) | adopted |
-| llama.cpp PR #30594 `--moe-cache-hybrid`, `--n-cpu-moe 40` + 5632 MiB adaptive cache (no MTP) | 22.87–23.17 | 25.48–25.73 | 1.51–1.69× | pending; greedy output changes from request to request | speed confirmed |
+| + the model's MTP head as draft (`--spec-type draft-mtp`), `--n-cpu-moe 36` | 24.94–24.97 | 23.74–23.86 | 1.59–1.75× | 18 vs 17 of 21 questions (can only see a loss of about 3); KLD 0.0061 vs noise floor 0.0061 (inside; 17× the same-placement floor 0.00035); greedy output: 0/8 prompts identical at 512 tokens (first divergence at zero-based token index median 70, min 20), floor 8/8 | adopted |
+| llama.cpp PR #30594 `--moe-cache-hybrid`, `--n-cpu-moe 40` + 5632 MiB adaptive cache (no MTP) | 22.87–23.17 | 25.48–25.73 | 1.51–1.69× | KLD 0.0044 vs floor 0.0061 (inside; 13× the same-placement floor); greedy output changes from request to request | speed confirmed |
 | llama.cpp `--moe-cache-mib` (b12556, 4K window, vs. the same `--n-cpu-moe` without it) | | | 0.48–0.76× | — | dropped on this machine |
 
 Ratios are taken inside each round (the baseline measured in the same round: 14.30–14.68 / 14.43–14.90 for MTP,
@@ -26,8 +26,13 @@ Ratios are taken inside each round (the baseline measured in the same round: 14.
   in an open PR) measured on this machine. Our own patch ([`patches/0001`](patches/), the GPU reads experts in host
   RAM in place) reached 1.09–1.14× in its confirmation round, under its 1.2× rule: not confirmed.
 - Not lossless. Weights are not modified, no experts are dropped and reasoning stays on, but greedy outputs can
-  differ from the baseline (with MTP the output hash changes; with the hybrid cache it changes per request).
-  Quality is checked separately; KL divergence against the baseline, with its noise floor, is still to be measured.
+  differ from the baseline (with MTP all 8 test prompts diverge within 512 tokens; 3 of them gave the same output
+  hash in an earlier, interrupted run, while the baseline reproduced all 8; with the hybrid cache it changes per
+  request).
+  Quality is checked separately. KL divergence against the baseline: MTP 0.0061 (main-model logits at the MTP
+  placement and verify width; the draft itself is not in it) and hybrid 0.0044, each measured with its own build.
+  Both are inside the batch-size floor (0.0061 for each build), but not zero: the placement-only floor is
+  0.00035 / 0.00034, which MTP exceeds 17× and hybrid 13× ([results](results/2026-12-11-kld.md)).
 - Numbers hold for this machine only. No NVIDIA numbers.
 
 Every number comes with the exact command, the llama.cpp release tag (or PR commit), the model sha256 and the
@@ -73,7 +78,8 @@ top 30 % of experts per layer take ~79 % of selections), which is what a
 placement-based design can use.
 
 ## Measurements
-Results land in [`results/`](results/) with one file per batch: [batch 1](results/2026-11-20-batch1.md). The questions:
+Results land in [`results/`](results/) with one file per batch: [batch 1](results/2026-11-20-batch1.md),
+[KL divergence](results/2026-12-11-kld.md). The questions:
 
 | id | question | method |
 |---|---|---|
@@ -82,6 +88,7 @@ Results land in [`results/`](results/) with one file per batch: [batch 1](result
 | K5 | pinned vs mmap host->GPU copy during prefill | `llama-bench -lm mmap,none`, intercept of t(n) |
 | K5b | can the GPU read experts in host RAM directly, and how fast? | [`bench/vkbw`](bench/vkbw/) |
 | K8 | how skewed is expert popularity, and is it stable across texts? | `llama-imatrix` per-expert counts, [`tools/expert_counts.py`](tools/expert_counts.py) |
+| Q1 | does MTP move the next-token distribution beyond the noise floor? | `llama-perplexity` KL divergence next to batch-size and placement floors |
 
 ## Trials
 Each method we try (speculative drafts, expert caches, other engines and models) is one page in
