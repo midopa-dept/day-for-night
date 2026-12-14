@@ -46,6 +46,9 @@ Seven sections, in this order (see [`TEMPLATE.md`](TEMPLATE.md)):
 - **Only what runs on the reference machine is a trial.** The reference machine is the 12 GB AMD card on Vulkan in
   the [README](../README.md#hardware). A method that needs other hardware is parked until it runs here; a number from
   rented hardware is at most one line in an appendix, not a row of the order table.
+  *2026-12-14:* the same card driven through HIP (ROCm) also counts as the reference machine, so the HIP work
+  noted under the order table on 2026-11-22 can come back as trial pages. A HIP trial states its backend on its page
+  and is not compared with Vulkan rows of the README.
 - **Engine changes are patches pinned to a tag, not a maintained fork.** A change lives as
   [`patches/<NNNN>-*.patch`](../patches/) against a release tag (or a short-lived fork branch while an upstream PR is
   open). When upstream merges or replaces it, the trial page says "superseded by upstream bNNNN" and the patch is
@@ -79,6 +82,8 @@ Changes to the order:
   needs no download or new build, and it is the nearest candidate for the next pinned configuration.
 - 2026-11-22: the three Inkling-2-Mini trials (upstream baseline, the `inkling2-speed` model-side commits, its fused
   kernels on HIP) are worked on outside this order; each comes back here as one trial page once it is decided.
+- 2026-12-14: `20261214-ple-direct` (Qwen4-35B-A3B on PolyStrata, HIP) decided as a candidate; it ran outside this
+  order, as one GPU run on the same card, and is listed below. The reference-machine rule now includes HIP on this card.
 
 ## Done and running
 Pages for these follow the template; until they are written here, the numbers are summarised in the results files.
@@ -87,3 +92,4 @@ Pages for these follow the template; until they are written here, the numbers ar
 |---|---|---|
 | `20261121-mtp-draft` | adopted (pinned configuration 2, engine side) | the model's MTP head as draft (`--spec-type draft-mtp`, default draft length) at a 160K window: decode 1.59–1.75× in two alternating pairs; the 21-question quality cell (run at a 32K window) showed no loss it could detect (18 vs 17 for the baseline); KL divergence 0.0061, inside its noise floor of 0.0061 ([results](../results/2026-12-11-kld.md)). |
 | `20261121-moe-cache-hybrid` | speed confirmed, quality pending (trial 1 above) | PR #30594 built for Vulkan without changes: 160K window, `--n-cpu-moe 40` + 5632 MiB adaptive cache → 1.51–1.71× over both the same build without cache and the pinned baseline. Greedy output changes from request to request (reproducible on a fresh server) — a defect candidate until the quality cell. |
+| [`20261214-ple-direct`](20261214-ple-direct/README.md) | candidate (one sequential round; alternating pairs next) | Qwen4-35B-A3B on PolyStrata v0.2.20-poly.12 (HIP): the n-gram table read with `--ple-direct` decoded 69.4 vs 52.45 tok/s for mmap (×1.323, fixed inputs) while the engine read 2.05–2.99 GiB from disk per serving phase instead of 21.0–29.1 GiB; the BF16 table ran at the same speed and its next-token effect stayed below the pre-set threshold (1.293× the floor) ([results](../results/2026-12-14-ple-direct.md)). |

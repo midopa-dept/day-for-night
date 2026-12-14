@@ -1,9 +1,11 @@
+[한국어 (Korean)](README.ko.md)
+
 # day-for-night
 
 <!-- The project name appears only in this heading (and in package metadata, if one is added). -->
 
-A field log: we measure ways of running large mixture-of-experts models on one 12 GB AMD card (Vulkan), keep what
-wins on this machine, and give the numbers back to upstream llama.cpp.
+A field log: we measure ways of running large mixture-of-experts models on one 12 GB AMD card (Vulkan; HIP for one third-party
+engine), keep what wins on this machine, and give the numbers back upstream.
 
 **Best so far** — Qwen3.6-35B-A3B (Unsloth UD-Q6_K), 160K-token window, thinking on, greedy; decode tok/s on a
 2K-token edit prompt / a 40-token free prompt, alternating pairs with a fresh server per cell:
@@ -17,6 +19,9 @@ wins on this machine, and give the numbers back to upstream llama.cpp.
 
 Ratios are taken inside each round (the baseline measured in the same round: 14.30–14.68 / 14.43–14.90 for MTP,
 15.13–15.14 / 15.22–15.30 for the hybrid cache), so they are not the quotient of two rows of this table.
+
+The [n-gram table measurement](results/2026-12-14-ple-direct.md) below uses a different model (Qwen4-35B-A3B), engine
+(PolyStrata) and backend (HIP); its tok/s are not comparable with this table.
 
 **Worst case:** with a 103K-token prompt the first token comes after 862 s (baseline) / 725 s (MTP), and decode is
 13.8 / 16.7 tok/s (1.21×, one run each).
@@ -34,8 +39,11 @@ Ratios are taken inside each round (the baseline measured in the same round: 14.
   Both are inside the batch-size floor (0.0061 for each build), but not zero: the placement-only floor is
   0.00035 / 0.00034, which MTP exceeds 17× and hybrid 13× ([results](results/2026-12-11-kld.md)).
 - Numbers hold for this machine only. No NVIDIA numbers.
+- PolyStrata is a third-party engine (an unmodified public release); `--ple-direct` is its flag, not ours. The
+  n-gram table result is a candidate from one sequential round on fixed inputs (4K and 16K reads not measured), not an
+  adopted configuration ([limits](results/2026-12-14-ple-direct.md#limits)).
 
-Every number comes with the exact command, the llama.cpp release tag (or PR commit), the model sha256 and the
+Every number comes with the exact command, the engine release tag (or PR commit), the model sha256 and the
 hardware row, and the worst case is reported next to the best case.
 
 ## Contents
@@ -58,6 +66,7 @@ hardware row, and the worst case is reported next to the best case.
 | SSD | NVMe on PCIe 3.0 x4 (3.0 GB/s measured with O_DIRECT) |
 | driver | Mesa 25.0.7 RADV (NAVI22, driverVersion 0x6400007, Vulkan 1.4.305) |
 | OS | Linux 6.12.117 (Debian 13) |
+| GPU stack, HIP runs | ROCm 10.2.0a20260930 runtime shipped inside the PolyStrata release asset (no system ROCm); Mesa RADV is not used |
 
 Model files (Unsloth `Qwen3.6-35B-A3B-GGUF`):
 
@@ -79,7 +88,8 @@ placement-based design can use.
 
 ## Measurements
 Results land in [`results/`](results/) with one file per batch: [batch 1](results/2026-11-20-batch1.md),
-[KL divergence](results/2026-12-11-kld.md). The questions:
+[KL divergence](results/2026-12-11-kld.md), [n-gram table: BF16 vs IQ4_NL, mmap vs `--ple-direct`](results/2026-12-14-ple-direct.md).
+The questions:
 
 | id | question | method |
 |---|---|---|
@@ -89,6 +99,7 @@ Results land in [`results/`](results/) with one file per batch: [batch 1](result
 | K5b | can the GPU read experts in host RAM directly, and how fast? | [`bench/vkbw`](bench/vkbw/) |
 | K8 | how skewed is expert popularity, and is it stable across texts? | `llama-imatrix` per-expert counts, [`tools/expert_counts.py`](tools/expert_counts.py) |
 | Q1 | does MTP move the next-token distribution beyond the noise floor? | `llama-perplexity` KL divergence next to batch-size and placement floors |
+| P1 | Qwen4-35B-A3B on PolyStrata (HIP): does reading the n-gram (PLE) table with O_DIRECT instead of mmap change speed or the next-token distribution, and does a BF16 table change anything? | 4 cells, 3 repeats each on a fresh server; teacher-forced top-8 KL next to a same-setting floor ([results](results/2026-12-14-ple-direct.md)) |
 
 ## Trials
 Each method we try (speculative drafts, expert caches, other engines and models) is one page in
@@ -105,6 +116,7 @@ did not find numbers for (AMD RDNA2, Linux RADV Vulkan, 4-core CPU, DDR4-2400).
 | [llama.cpp PR #30594](https://github.com/ggml-org/llama.cpp/pull/30594) | `--moe-cache-hybrid`: hot experts in VRAM by a popularity profile, the rest computed on the CPU in parallel | CUDA first; builds and runs on Vulkan (row above) |
 | [Colibri](https://github.com/JustVugg/colibri) | own C engine: per-expert Vulkan tier, resident experts on the GPU with the CPU doing the rest | CPU, Vulkan, CUDA, Metal |
 | [KTransformers](https://github.com/kvcache-ai/ktransformers) | GPU-resident hot experts, CPU experts overlapped with GPU attention | CUDA, CPU |
+| [PolyStrata](https://github.com/simplexai-labs/PolyStrata) | own engine for MoE models larger than VRAM: experts split between VRAM and host RAM; for Qwen4 the n-gram (PLE) table is read from disk, by mmap or by O_DIRECT with a row cache (`--ple-direct`) | HIP, CUDA |
 
 Ours: the measurements above and in [`results/`](results/), and one patch whose result so far is "no gain"
 ([`patches/0001`](patches/)). Not ours: the expert cache, the CPU/GPU overlap, popularity-based placement, MTP
@@ -115,11 +127,13 @@ models) — those are reported upstream as data points on existing threads, not 
 - [`bench/vkbw`](bench/vkbw/) — Vulkan probe: read bandwidth from VRAM / host write-combined / host cached / imported host memory, expert-sized gathers, per-layer dispatch chains, host->VRAM copies, submit/fence round trips.
 - [`tools/expert_counts.py`](tools/expert_counts.py) — per-layer expert counts from `llama-imatrix` GGUF output; self-hit and cross-hit of a top-f slot table; Zipf exponent per layer.
 - [`bench/profiles`](bench/profiles/) — the exact `llama-bench` argument lines.
+- [`tools/ple_tally.py`](tools/ple_tally.py) — from the three data files of the n-gram table results: speed medians, sample counts, prompt lengths, S1 / S2, the checks based on the teacher-forcing summary, and the serving-phase resource rows (not the row cache counts or the behaviour cells).
 
 ## Reproducing
-Every result file lists the command, the llama.cpp tag (`build:` line of
-`llama-bench`) and the hardware row above. The model is the public
-`Qwen3.6-35B-A3B` GGUF (Unsloth UD-Q6_K).
+Every result file lists the command, the engine tag (for llama.cpp the `build:` line of
+`llama-bench`) and the hardware row above. The models are public GGUF files: `Qwen3.6-35B-A3B`
+(Unsloth UD-Q6_K) and, for the n-gram table measurement, `Qwen4-35B-A3B` (Unsloth `UD-Q4_K_XL/` shards plus the BF16 table
+`engram/Qwen4-35B-A3B-engram-BF16.gguf_file`), with sha256 values in each result file.
 
 ## License
 MIT (see `LICENSE`).
