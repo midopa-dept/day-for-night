@@ -21,7 +21,8 @@ Ratios are taken inside each round (the baseline measured in the same round: 14.
 15.13–15.14 / 15.22–15.30 for the hybrid cache), so they are not the quotient of two rows of this table.
 
 The [n-gram table measurement](results/2026-12-14-ple-direct.md) below uses a different model (Qwen4-35B-A3B), engine
-(PolyStrata) and backend (HIP); its tok/s are not comparable with this table.
+(PolyStrata) and backend (HIP); its tok/s are not comparable with this table. For a Korean walkthrough (with an English
+summary) of that run, see the [companion blog post](https://midopa-dept.github.io/posts/ple-direct-12gb-vram/).
 
 **Worst case:** with a 103K-token prompt the first token comes after 862 s (baseline) / 725 s (MTP), and decode is
 13.8 / 16.7 tok/s (1.21×, one run each).
